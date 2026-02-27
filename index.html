@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DLS Mini - Futbol O'yini</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #222;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+            border: 5px solid #555;
+            border-radius: 8px;
+        }
+
+        canvas {
+            background-color: #2e7d32; /* Yashil maydon */
+            display: block;
+        }
+
+        .ui-panel {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.6);
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            display: flex;
+            gap: 20px;
+            pointer-events: none;
+        }
+
+        .controls-hint {
+            margin-top: 15px;
+            color: #ccc;
+            text-align: center;
+        }
+
+        .goal-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 60px;
+            color: #ffeb3b;
+            text-shadow: 3px 3px #000;
+            display: none;
+            animation: bounce 0.5s infinite alternate;
+        }
+
+        @keyframes bounce {
+            from { transform: translate(-50%, -50%) scale(1); }
+            to { transform: translate(-50%, -50%) scale(1.1); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div class="ui-panel">
+            <div id="score">HISOB: 0 - 0</div>
+            <div id="timer">VAQT: 00:00</div>
+        </div>
+        <div id="goal-text" class="goal-message">GOL!!!</div>
+        <canvas id="footballCanvas"></canvas>
+    </div>
+
+    <div class="controls-hint">
+        <b>Boshqaruv:</b> Yo'nalish tugmalari (Arrow Keys) - Harakat | <b>Space</b> - Zarba berish
+    </div>
+
+    <script>
+        const canvas = document.getElementById('footballCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const goalText = document.getElementById('goal-text');
+
+        // Maydon o'lchamlari
+        canvas.width = 800;
+        canvas.height = 500;
+
+        let score = 0;
+        let botScore = 0;
+        let gameActive = true;
+
+        // O'yin obyektlari
+        const player = {
+            x: 100,
+            y: canvas.height / 2,
+            radius: 15,
+            color: '#2196F3', // Ko'k jamoa
+            speed: 4,
+            vx: 0,
+            vy: 0
+        };
+
+        const bot = {
+            x: canvas.width - 100,
+            y: canvas.height / 2,
+            radius: 15,
+            color: '#f44336', // Qizil jamoa
+            speed: 2.5,
+            vx: 0,
+            vy: 0
+        };
+
+        const ball = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 8,
+            color: 'white',
+            vx: 0,
+            vy: 0,
+            friction: 0.98
+        };
+
+        const keys = {};
+
+        // Klaviatura hodisalari
+        window.addEventListener('keydown', (e) => keys[e.code] = true);
+        window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        function drawPitch() {
+            // Maydon chiziqlari
+            ctx.strokeStyle = "rgba(255,255,255,0.5)";
+            ctx.lineWidth = 2;
+
+            // Markaziy chiziq
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.stroke();
+
+            // Markaziy aylana
+            ctx.beginPath();
+            ctx.arc(canvas.width / 2, canvas.height / 2, 50, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Darvozalar
+            ctx.fillStyle = "white";
+            // Chap darvoza
+            ctx.fillRect(0, canvas.height / 2 - 60, 10, 120);
+            // O'ng darvoza
+            ctx.fillRect(canvas.width - 10, canvas.height / 2 - 60, 10, 120);
+        }
+
+        function drawCircle(obj) {
+            ctx.beginPath();
+            ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2);
+            ctx.fillStyle = obj.color;
+            ctx.fill();
+            ctx.strokeStyle = "black";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.closePath();
+        }
+
+        function update() {
+            if (!gameActive) return;
+
+            // Futbolchi harakati
+            player.vx = 0;
+            player.vy = 0;
+            if (keys['ArrowUp']) player.vy = -player.speed;
+            if (keys['ArrowDown']) player.vy = player.speed;
+            if (keys['ArrowLeft']) player.vx = -player.speed;
+            if (keys['ArrowRight']) player.vx = player.speed;
+
+            player.x += player.vx;
+            player.y += player.vy;
+
+            // Maydon chegaralari (Futbolchi)
+            player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
+            player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
+
+            // Bot harakati (To'pni quvlaydi)
+            let dx = ball.x - bot.x;
+            let dy = ball.y - bot.y;
+            let dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist > 5) {
+                bot.x += (dx / dist) * bot.speed;
+                bot.y += (dy / dist) * bot.speed;
+            }
+
+            // To'p harakati va ishqalanish
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+            ball.vx *= ball.friction;
+            ball.vy *= ball.friction;
+
+            // To'p maydon devorlaridan qaytishi
+            if (ball.y + ball.radius > canvas.height || ball.y - ball.radius < 0) {
+                ball.vy = -ball.vy;
+            }
+            if (ball.x + ball.radius > canvas.width || ball.x - ball.radius < 0) {
+                // Darvoza hududini tekshirish (Gol urish)
+                if (ball.y > canvas.height / 2 - 60 && ball.y < canvas.height / 2 + 60) {
+                    if (ball.x > canvas.width / 2) {
+                        score++;
+                        announceGoal();
+                    } else {
+                        botScore++;
+                        announceGoal();
+                    }
+                } else {
+                    ball.vx = -ball.vx;
+                }
+            }
+
+            // To'qnashuvlar (To'p va Futbolchilar)
+            checkCollision(player, ball);
+            checkCollision(bot, ball);
+
+            // Space tugmasi bosilganda kuchli zarba (agar to'p yaqin bo'lsa)
+            if (keys['Space']) {
+                let d = Math.sqrt((player.x - ball.x)**2 + (player.y - ball.y)**2);
+                if (d < player.radius + ball.radius + 10) {
+                    ball.vx = (ball.x - player.x) * 0.5;
+                    ball.vy = (ball.y - player.y) * 0.5;
+                }
+            }
+        }
+
+        function checkCollision(p, b) {
+            let dx = b.x - p.x;
+            let dy = b.y - p.y;
+            let distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance < p.radius + b.radius) {
+                // To'pni turtish
+                let angle = Math.atan2(dy, dx);
+                let speed = 5;
+                b.vx = Math.cos(angle) * speed;
+                b.vy = Math.sin(angle) * speed;
+            }
+        }
+
+        function announceGoal() {
+            gameActive = false;
+            goalText.style.display = "block";
+            scoreElement.innerText = `HISOB: ${score} - ${botScore}`;
+            
+            setTimeout(() => {
+                resetPositions();
+                goalText.style.display = "none";
+                gameActive = true;
+            }, 2000);
+        }
+
+        function resetPositions() {
+            player.x = 100;
+            player.y = canvas.height / 2;
+            bot.x = canvas.width - 100;
+            bot.y = canvas.height / 2;
+            ball.x = canvas.width / 2;
+            ball.y = canvas.height / 2;
+            ball.vx = 0;
+            ball.vy = 0;
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawPitch();
+            update();
+            drawCircle(player);
+            drawCircle(bot);
+            drawCircle(ball);
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.onload = gameLoop;
+    </script>
+</body>
+</html>
